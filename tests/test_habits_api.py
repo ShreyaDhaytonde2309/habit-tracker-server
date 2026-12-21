@@ -141,7 +141,9 @@ def test_stats_empty_when_no_habits(client):
         "best_streak": 0,
         "total_completions": 0,
         "weekly_completion_rate": 0,
+        "pinned_count": 0,
         "by_category": {},
+        "by_priority": {},
     }
 
 
@@ -309,3 +311,123 @@ def test_stats_counts_skipped_today(client):
     client.post(f"/habits/{created['id']}/skip")
     body = client.get("/habits/stats").json()
     assert body["skipped_today"] == 1
+
+
+def test_new_habit_defaults_to_medium_priority_unpinned_and_no_longest_streak(client):
+    body = client.post("/habits", json={"name": "Read"}).json()
+
+    assert body["priority"] == "Medium"
+    assert body["pinned"] is False
+    assert body["longest_streak"] == 0
+
+
+def test_create_habit_with_explicit_priority(client):
+    resp = client.post("/habits", json={"name": "Read", "priority": "High"})
+
+    assert resp.status_code == 201
+    assert resp.json()["priority"] == "High"
+
+
+def test_create_habit_rejects_an_unknown_priority(client):
+    resp = client.post("/habits", json={"name": "Read", "priority": "Urgent"})
+
+    assert resp.status_code == 422
+
+
+def test_update_habit_changes_priority(client):
+    created = client.post("/habits", json={"name": "Read"}).json()
+
+    resp = client.patch(f"/habits/{created['id']}", json={"priority": "Low"})
+
+    assert resp.status_code == 200
+    assert resp.json()["priority"] == "Low"
+
+
+def test_update_habit_rejects_an_unknown_priority(client):
+    created = client.post("/habits", json={"name": "Read"}).json()
+
+    resp = client.patch(f"/habits/{created['id']}", json={"priority": "Urgent"})
+
+    assert resp.status_code == 422
+
+
+def test_update_habit_pins_and_unpins(client):
+    created = client.post("/habits", json={"name": "Read"}).json()
+
+    pinned = client.patch(f"/habits/{created['id']}", json={"pinned": True}).json()
+    unpinned = client.patch(f"/habits/{created['id']}", json={"pinned": False}).json()
+
+    assert pinned["pinned"] is True
+    assert unpinned["pinned"] is False
+
+
+def test_update_habit_leaves_priority_and_pinned_alone_when_not_sent(client):
+    created = client.post("/habits", json={"name": "Read", "priority": "High"}).json()
+    client.patch(f"/habits/{created['id']}", json={"pinned": True})
+
+    body = client.patch(f"/habits/{created['id']}", json={"name": "Read more"}).json()
+
+    assert body["priority"] == "High"
+    assert body["pinned"] is True
+
+
+def test_list_habits_filters_by_priority(client):
+    client.post("/habits", json={"name": "Read", "priority": "High"})
+    client.post("/habits", json={"name": "Stretch", "priority": "Low"})
+    client.post("/habits", json={"name": "Walk"})
+
+    high = client.get("/habits", params={"priority": "High"}).json()
+    medium = client.get("/habits", params={"priority": "Medium"}).json()
+    everything = client.get("/habits").json()
+
+    assert [habit["name"] for habit in high] == ["Read"]
+    assert [habit["name"] for habit in medium] == ["Walk"]
+    assert len(everything) == 3
+
+
+def test_list_habits_combines_the_priority_and_category_filters(client):
+    client.post("/habits", json={"name": "Run", "category": "Health", "priority": "High"})
+    client.post("/habits", json={"name": "Read", "category": "Learning", "priority": "High"})
+
+    body = client.get("/habits", params={"priority": "High", "category": "Health"}).json()
+
+    assert [habit["name"] for habit in body] == ["Run"]
+
+
+def test_completing_a_habit_sets_its_longest_streak(client):
+    created = client.post("/habits", json={"name": "Read"}).json()
+
+    body = client.post(f"/habits/{created['id']}/complete").json()
+
+    assert body["streak"] == 1
+    assert body["longest_streak"] == 1
+
+
+def test_stats_count_habits_by_priority(client):
+    client.post("/habits", json={"name": "Read", "priority": "High"})
+    client.post("/habits", json={"name": "Run", "priority": "High"})
+    client.post("/habits", json={"name": "Walk"})
+
+    body = client.get("/habits/stats").json()
+
+    assert body["by_priority"] == {"High": 2, "Medium": 1}
+
+
+def test_stats_count_pinned_habits(client):
+    first = client.post("/habits", json={"name": "Read"}).json()
+    second = client.post("/habits", json={"name": "Run"}).json()
+    client.post("/habits", json={"name": "Walk"})
+    client.patch(f"/habits/{first['id']}", json={"pinned": True})
+    client.patch(f"/habits/{second['id']}", json={"pinned": True})
+
+    assert client.get("/habits/stats").json()["pinned_count"] == 2
+
+
+def test_stats_ignore_archived_habits_for_priority_and_pinned(client):
+    created = client.post("/habits", json={"name": "Read", "priority": "High"}).json()
+    client.patch(f"/habits/{created['id']}", json={"pinned": True, "archived": True})
+
+    body = client.get("/habits/stats").json()
+
+    assert body["pinned_count"] == 0
+    assert body["by_priority"] == {}

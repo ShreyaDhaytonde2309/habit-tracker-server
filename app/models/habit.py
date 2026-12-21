@@ -15,6 +15,8 @@ class Habit(Base):
     target_per_week: Mapped[int] = mapped_column(Integer, default=7, server_default="7")
     notes: Mapped[str | None] = mapped_column(String(1000), default=None, nullable=True)
     archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    priority: Mapped[str] = mapped_column(String(10), default="Medium", server_default="Medium")
+    pinned: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
 
     completions: Mapped[list["Completion"]] = relationship(
         back_populates="habit", cascade="all, delete-orphan", order_by="Completion.day"
