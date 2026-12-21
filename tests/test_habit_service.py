@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 from app.services.habit_service import (
+    compute_longest_streak,
     compute_streak,
     count_completions_in_week,
     is_at_risk,
@@ -109,3 +110,44 @@ def test_not_at_risk_with_slack_left_in_the_week():
 def test_not_at_risk_early_in_the_week_even_if_behind():
     today = date(2026, 1, 5)
     assert is_at_risk(3, 0, False, today) is False
+
+
+def test_longest_streak_zero_when_no_completions():
+    assert compute_longest_streak([]) == 0
+
+
+def test_longest_streak_counts_consecutive_days():
+    start = date(2026, 1, 1)
+    days = [start + timedelta(days=offset) for offset in range(4)]
+    assert compute_longest_streak(days) == 4
+
+
+def test_longest_streak_keeps_an_older_run_that_beat_the_current_one():
+    start = date(2026, 1, 1)
+    older_run = [start + timedelta(days=offset) for offset in range(5)]
+    current_run = [start + timedelta(days=20), start + timedelta(days=21)]
+    assert compute_longest_streak(older_run + current_run) == 5
+
+
+def test_longest_streak_breaks_on_a_gap():
+    start = date(2026, 1, 1)
+    days = [start, start + timedelta(days=2)]
+    assert compute_longest_streak(days) == 1
+
+
+def test_longest_streak_bridges_a_frozen_day_without_counting_it():
+    start = date(2026, 1, 1)
+    days = [start, start + timedelta(days=2)]
+    skipped = [start + timedelta(days=1)]
+    assert compute_longest_streak(days, skipped) == 2
+
+
+def test_longest_streak_is_zero_with_only_frozen_days():
+    assert compute_longest_streak([], [date(2026, 1, 1), date(2026, 1, 2)]) == 0
+
+
+def test_longest_streak_is_never_below_the_current_streak():
+    today = date(2026, 1, 10)
+    days = [today, today - timedelta(days=1), today - timedelta(days=3)]
+    skipped = [today - timedelta(days=2)]
+    assert compute_longest_streak(days, skipped) >= compute_streak(days, today, skipped)
